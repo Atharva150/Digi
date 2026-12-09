@@ -1,0 +1,159 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                         String           @id @default(uuid())
+  fullName                   String
+  email                      String           @unique
+  passwordHash               String
+  phone                      String?
+  role                       String           @default("USER")
+  isActive                   Boolean          @default(true)
+  emailVerified              Boolean          @default(false)
+  emailVerificationToken     String?          @unique
+  emailVerificationExpiresAt DateTime?
+  createdAt                  DateTime         @default(now())
+  updatedAt                  DateTime         @updatedAt
+
+  documents                  Document[]
+  shareLinks                 ShareLink[]
+  verifierGrantsReceived     VerifierAccess[] @relation("VerifierGrantsReceived")
+  verifierGrantsIssued       VerifierAccess[] @relation("VerifierGrantsIssued")
+  reportsSubmitted           Report[]         @relation("ReportsSubmitted")
+  reportsInvestigated        Report[]         @relation("ReportsInvestigated")
+  auditLogs                  AuditLog[]
+}
+
+model RevokedToken {
+  id        String   @id @default(uuid())
+  jti       String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
+model Document {
+  id                 String            @id @default(uuid())
+  userId             String
+  title              String
+  description        String?
+  category           String            @default("OTHER")
+  originalFileName   String
+  storedFileName     String            @unique
+  mimeType           String
+  fileSize           Int
+  sha256Hash         String
+  verificationStatus String            @default("UNVERIFIED")
+  verifiedAt         DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verificationLogs   VerificationLog[]
+  shareLinks         ShareLink[]
+  verifierAccesses   VerifierAccess[]
+  reports            Report[]
+
+  @@index([userId, category])
+  @@index([userId, createdAt])
+}
+
+model VerificationLog {
+  id          String   @id @default(uuid())
+  documentId  String
+  status      String
+  note        String?
+  actorName   String
+  actorRole   String   @default("USER")
+  isSimulated Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, createdAt])
+}
+
+model ShareLink {
+  id             String    @id @default(uuid())
+  documentId     String
+  userId         String
+  token          String    @unique
+  label          String?
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  accessCount    Int       @default(0)
+  lastAccessedAt DateTime?
+  createdAt      DateTime  @default(now())
+
+  document       Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+  @@index([token])
+}
+
+model VerifierAccess {
+  id          String    @id @default(uuid())
+  documentId  String
+  verifierId  String
+  grantedById String
+  canVerify   Boolean   @default(true)
+  note        String?
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  document    Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  verifier    User      @relation("VerifierGrantsReceived", fields: [verifierId], references: [id], onDelete: Cascade)
+  grantedBy   User      @relation("VerifierGrantsIssued", fields: [grantedById], references: [id], onDelete: Cascade)
+
+  @@index([verifierId, revokedAt])
+  @@index([documentId, verifierId])
+}
+
+model Report {
+  id               String    @id @default(uuid())
+  reporterId       String
+  documentId       String?
+  targetUserId     String?
+  reason           String
+  details          String?
+  status           String    @default("OPEN")
+  investigatedById String?
+  resolutionNote   String?
+  resolvedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  reporter         User      @relation("ReportsSubmitted", fields: [reporterId], references: [id], onDelete: Cascade)
+  investigatedBy   User?     @relation("ReportsInvestigated", fields: [investigatedById], references: [id], onDelete: SetNull)
+  document         Document? @relation(fields: [documentId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([reporterId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actorEmail String
+  actorRole  String
+  action     String
+  targetType String
+  targetId   String?
+  details    String?
+  createdAt  DateTime @default(now())
+
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([action])
+}
